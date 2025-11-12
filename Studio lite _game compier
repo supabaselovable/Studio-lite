@@ -1,0 +1,260 @@
+local Players = game:GetService("Players")
+local HttpService = game:GetService("HttpService")
+local Workspace = game:GetService("Workspace")
+local Lighting = game:GetService("Lighting")
+local LocalPlayer = Players.LocalPlayer
+
+-- ===== CONFIG =====
+local GITHUB_USERNAME = "supabaselovable"
+local GITHUB_REPO = "Studiolite-cloud"
+local MAX_SLOTS = 999
+
+-- ===== VARIABLES =====
+local copiedGame = nil
+local githubToken = nil
+local savedCodes = {}
+
+-- ===== GUI =====
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "StudioLiteGameCopier"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+
+local MainFrame = Instance.new("Frame")
+MainFrame.Size = UDim2.new(0, 500, 0, 400)
+MainFrame.Position = UDim2.new(0.5, -250, 0.5, -200)
+MainFrame.BackgroundColor3 = Color3.fromRGB(255, 255, 200)
+MainFrame.BackgroundTransparency = 0.2
+MainFrame.BorderSizePixel = 0
+MainFrame.AnchorPoint = Vector2.new(0.5, 0.5)
+MainFrame.Parent = ScreenGui
+
+local Title = Instance.new("TextLabel")
+Title.Size = UDim2.new(1,0,0,30)
+Title.Position = UDim2.new(0,0,0,0)
+Title.BackgroundTransparency = 1
+Title.Text = "Studio Lite Game Copier"
+Title.TextScaled = true
+Title.TextColor3 = Color3.fromRGB(0,0,0)
+Title.Parent = MainFrame
+
+-- ===== SCROLLING LIST =====
+local ScrollingFrame = Instance.new("ScrollingFrame")
+ScrollingFrame.Size = UDim2.new(1, -20, 0, 180)
+ScrollingFrame.Position = UDim2.new(0,10,0,40)
+ScrollingFrame.CanvasSize = UDim2.new(0,0,0,0)
+ScrollingFrame.BackgroundTransparency = 0.5
+ScrollingFrame.BackgroundColor3 = Color3.fromRGB(255, 255, 180)
+ScrollingFrame.BorderSizePixel = 0
+ScrollingFrame.ScrollBarThickness = 6
+ScrollingFrame.Parent = MainFrame
+
+local UIListLayout = Instance.new("UIListLayout")
+UIListLayout.Parent = ScrollingFrame
+UIListLayout.SortOrder = Enum.SortOrder.LayoutOrder
+UIListLayout.Padding = UDim.new(0,5)
+
+-- ===== TOKEN BOX =====
+local TokenBox = Instance.new("TextBox")
+TokenBox.Size = UDim2.new(1,-20,0,25)
+TokenBox.Position = UDim2.new(0,10,0,230)
+TokenBox.PlaceholderText = "Paste your GitHub Token here"
+TokenBox.ClearTextOnFocus = false
+TokenBox.TextScaled = true
+TokenBox.BackgroundColor3 = Color3.fromRGB(255,255,210)
+TokenBox.TextColor3 = Color3.fromRGB(0,0,0)
+TokenBox.Parent = MainFrame
+
+-- ===== BUTTONS FRAME =====
+local ButtonsFrame = Instance.new("Frame")
+ButtonsFrame.Size = UDim2.new(1,-20,0,60)
+ButtonsFrame.Position = UDim2.new(0,10,0,270)
+ButtonsFrame.BackgroundTransparency = 1
+ButtonsFrame.Parent = MainFrame
+
+local function createButton(name,label,pos,callback)
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(0, 90, 0, 50)
+    btn.Position = pos
+    btn.Text = label
+    btn.TextScaled = true
+    btn.BackgroundColor3 = Color3.fromRGB(255,220,0)
+    btn.TextColor3 = Color3.fromRGB(0,0,0)
+    btn.Parent = ButtonsFrame
+    btn.MouseButton1Click:Connect(callback)
+    return btn
+end
+
+-- ===== COPY GAME =====
+local function copyGame()
+    local folder = Instance.new("Folder")
+    folder.Name = "CopiedGame"
+
+    -- Copy parts, models, unions, sounds
+    for _, obj in pairs(Workspace:GetDescendants()) do
+        if obj:IsA("BasePart") or obj:IsA("Model") or obj:IsA("UnionOperation") or obj:IsA("Sound") then
+            obj:Clone().Parent = folder
+        end
+    end
+
+    -- Copy Terrain
+    if Workspace:FindFirstChild("Terrain") then
+        Workspace.Terrain:Clone().Parent = folder
+    end
+
+    -- Copy lighting (Sky, Atmosphere, BloomEffect, ColorCorrectionEffect)
+    local lightingFolder = Instance.new("Folder")
+    lightingFolder.Name = "Lighting"
+    for _, obj in pairs(Lighting:GetChildren()) do
+        if obj:IsA("Sky") or obj:IsA("Atmosphere") or obj:IsA("BloomEffect") or obj:IsA("ColorCorrectionEffect") then
+            obj:Clone().Parent = lightingFolder
+        end
+    end
+    lightingFolder.Parent = folder
+
+    copiedGame = folder
+    print("Game copied successfully!")
+end
+
+-- ===== PASTE GAME =====
+local function pasteGameFromFolder(folder)
+    if not folder then warn("No folder to paste!") return end
+    for _, obj in pairs(folder:GetChildren()) do
+        obj:Clone().Parent = Workspace
+    end
+    print("Game pasted successfully!")
+end
+
+-- ===== SAVE TO GITHUB =====
+local function saveGameToGitHub()
+    if not copiedGame then warn("Copy a game first!") return end
+    if TokenBox.Text == "" then warn("Paste your GitHub token!") return end
+    githubToken = TokenBox.Text
+
+    local jsonData = HttpService:JSONEncode(copiedGame:GetChildren())
+    local base64Data = HttpService:Base64Encode(jsonData)
+
+    local slotNum
+    for i=1,MAX_SLOTS do
+        local code = string.format("gautham%03d",i)
+        if not savedCodes[code] then
+            slotNum = i
+            break
+        end
+    end
+    if not slotNum then warn("No empty slots!") return end
+    local codeName = string.format("gautham%03d",slotNum)
+
+    local url = string.format("https://api.github.com/repos/%s/%s/contents/%s.json",
+        GITHUB_USERNAME,GITHUB_REPO,codeName)
+
+    local payload = HttpService:JSONEncode({message="Save "..codeName,content=base64Data})
+    local headers = {["Authorization"]="token "..githubToken, ["Content-Type"]="application/json"}
+
+    local success, res = pcall(function()
+        return HttpService:RequestAsync({Url=url,Method="PUT",Headers=headers,Body=payload})
+    end)
+    if success then
+        savedCodes[codeName] = true
+        refreshScrollList()
+        print("Saved game to GitHub: "..codeName)
+    else
+        warn("Failed to save: "..tostring(res))
+    end
+end
+
+-- ===== LOAD FROM GITHUB =====
+local function loadGameFromGitHub(code)
+    if TokenBox.Text == "" then warn("Paste your GitHub token!") return end
+    githubToken = TokenBox.Text
+
+    local url = string.format("https://api.github.com/repos/%s/%s/contents/%s.json",
+        GITHUB_USERNAME,GITHUB_REPO,code)
+    local headers = {["Authorization"]="token "..githubToken}
+
+    local success,res = pcall(function()
+        return HttpService:RequestAsync({Url=url,Method="GET",Headers=headers})
+    end)
+    if success and res.Success then
+        local body = HttpService:JSONDecode(res.Body)
+        local jsonData = HttpService:Base64Decode(body.content)
+        local objsData = HttpService:JSONDecode(jsonData)
+
+        local folder = Instance.new("Folder")
+        folder.Name = "LoadedGame"
+        folder.Parent = Workspace
+
+        for _, obj in pairs(objsData) do
+            if typeof(obj)=="table" and obj.ClassName then
+                local newObj = Instance.new(obj.ClassName)
+                for k,v in pairs(obj) do
+                    if k~="ClassName" then
+                        pcall(function() newObj[k]=v end)
+                    end
+                end
+                newObj.Parent = folder
+            end
+        end
+        pasteGameFromFolder(folder)
+        print("Loaded and pasted: "..code)
+    else
+        warn("Failed to load game: "..tostring(res))
+    end
+end
+
+-- ===== SCROLL LIST =====
+function refreshScrollList()
+    for _, child in pairs(ScrollingFrame:GetChildren()) do
+        if child:IsA("TextButton") then child:Destroy() end
+    end
+    for code,_ in pairs(savedCodes) do
+        local btn = Instance.new("TextButton")
+        btn.Size = UDim2.new(1,-10,0,30)
+        btn.BackgroundColor3 = Color3.fromRGB(255,230,0)
+        btn.TextColor3 = Color3.fromRGB(0,0,0)
+        btn.TextScaled = true
+        btn.Text = code
+        btn.Parent = ScrollingFrame
+        btn.MouseButton1Click:Connect(function() loadGameFromGitHub(code) end)
+    end
+    ScrollingFrame.CanvasSize = UDim2.new(0,0,0,UIListLayout.AbsoluteContentSize.Y+10)
+end
+
+-- ===== FETCH GITHUB CODES =====
+local function fetchGitHubCodes()
+    if TokenBox.Text == "" then warn("Paste your GitHub token!") return end
+    githubToken = TokenBox.Text
+
+    local url = string.format("https://api.github.com/repos/%s/%s/contents/",GITHUB_USERNAME,GITHUB_REPO)
+    local headers = {["Authorization"]="token "..githubToken}
+
+    local success,res = pcall(function()
+        return HttpService:RequestAsync({Url=url,Method="GET",Headers=headers})
+    end)
+    if success and res.Success then
+        local data = HttpService:JSONDecode(res.Body)
+        for _, file in pairs(data) do
+            if file.name:match("gautham%d+%.json") then
+                savedCodes[file.name:gsub("%.json","")] = true
+            end
+        end
+        refreshScrollList()
+        print("Fetched GitHub codes!")
+    else
+        warn("Failed to fetch codes: "..tostring(res))
+    end
+end
+
+-- ===== BUTTONS =====
+createButton("CopyBtn","🗂 Copy",UDim2.new(0,0,0,0),copyGame)
+createButton("PasteBtn","📋 Paste",UDim2.new(0,100,0,0),function() pasteGameFromFolder(copiedGame) end)
+createButton("SaveBtn","💾 Save",UDim2.new(0,200,0,0),saveGameToGitHub)
+createButton("LoadBtn","🔄 Load",UDim2.new(0,300,0,0),function()
+    local code = TokenBox.Text
+    if code~="" then loadGameFromGitHub(code) end
+end)
+createButton("FetchBtn","🔍 Fetch Codes",UDim2.new(0,400,0,0),fetchGitHubCodes)
+createButton("CloseBtn","❌ Close",UDim2.new(0,400,0,60),function() ScreenGui:Destroy() end)
+
+print("Studio Lite Game Copier loaded and ready!")
+print ("please subscribe to gautham devagar for making this script")
